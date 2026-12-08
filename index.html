@@ -46,17 +46,12 @@ const $=id=>document.getElementById(id);
 function parseCondition(s){
   const t=s.toLowerCase().replace(/ё/g,'е');
   const angles={};
-  for(const v of ['a','b','c']){
-    const re=new RegExp('(?:угол\\\\s*)?'+v+'\\\\s*(?:=|равен|равна|составляет|—|-)\\\\s*(\\\\d+(?:[.,]\\\\d+)?)\\\\s*(?:°|градус(?:а|ов)?)?','i');
-    const m=t.match(re); if(m) angles[v.toUpperCase()]=Number(m[1].replace(',','.'));
-  }
-  // Also recognize "угол A 60 градусов".
-  for(const v of ['a','b','c']){
-    if(angles[v.toUpperCase()]===undefined){
-      const re=new RegExp('угол\\\\s*'+v+'\\\\s*(\\\\d+(?:[.,]\\\\d+)?)\\\\s*(?:°|градус(?:а|ов)?)','i');
-      const m=t.match(re); if(m) angles[v.toUpperCase()]=Number(m[1].replace(',','.'));
-    }
-  }
+  for (const v of ['a','b','c']) {
+  const letter = v.toUpperCase();
+  const re = new RegExp('(?:угол\\s*)?' + letter + '\\s*(?:равен|равна|равно|составляет|=|—|-)\\s*(\\d+(?:[.,]\\d+)?)\\s*(?:°|градус(?:а|ов)?)?', 'i');
+  const m = t.match(re);
+  if (m) angles[letter] = Number(m[1].replace(',', '.'));
+}
   const sides={};
   for(const pair of ['ab','bc','ac']){
     const re=new RegExp('(?:сторона\\\\s*)?'+pair+'\\\\s*(?:=|равна|равен|составляет)\\\\s*(\\\\d+(?:[.,]\\\\d+)?)\\\\s*(см|мм|м)?','i');
