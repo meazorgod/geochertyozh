@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ГеоЧертёж — построение по условию</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f6fb;--card:#fff;--ink:#172033;--muted:#667085;--line:#d7deea;--accent:#2457d6;--warn:#fff4d6}
+@media(prefers-color-scheme:dark){:root{--bg:#111827;--card:#1f2937;--ink:#f3f4f6;--muted:#aab4c5;--line:#465166;--accent:#82a7ff;--warn:#493a19}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px system-ui,Arial,sans-serif}
+main{max-width:980px;margin:auto;padding:20px;display:grid;gap:16px}
+h1{font-size:clamp(24px,4vw,34px);margin:0}p{color:var(--muted);line-height:1.5;margin:6px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:0 3px 14px #0000000a}
+textarea{width:100%;min-height:115px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit;resize:vertical}
+button{border:0;border-radius:10px;background:var(--accent);color:white;padding:11px 16px;font-weight:650;font-size:15px;cursor:pointer;margin:8px 8px 0 0}
+button.secondary{background:var(--line);color:var(--ink)}
+#status{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--warn);color:var(--ink)}
+svg{width:100%;height:auto;min-height:300px;display:block;touch-action:pan-y}
+svg text{font-family:system-ui,Arial,sans-serif;fill:var(--ink)}
+.edge{stroke:#2457d6;stroke-width:3.2;fill:none;stroke-linecap:round}
+.mark{stroke:#d04444;stroke-width:2.4;fill:none}
+.vertex{fill:#2457d6;stroke:white;stroke-width:2}
+.label{font-size:18px;font-weight:700}
+.small{font-size:15px;fill:var(--muted)}
+footer{font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>ГеоЧертёж</h1><p>Введи условие задачи — программа построит схему и нанесёт распознанные обозначения.</p></header>
+  <section class="card">
+    <label for="condition"><b>Условие задачи</b></label>
+    <textarea id="condition" placeholder="Например: Дан треугольник ABC. Угол A равен 60°, угол B равен 90°.">Дан треугольник ABC. Угол A равен 60°, угол B равен 90°.</textarea>
+    <button id="build">Построить чертёж</button><button class="secondary" id="example">Вставить пример</button>
+    <div id="status" role="status">Распознаются углы треугольника и длины сторон в простых формулировках.</div>
+  </section>
+  <section class="card">
+    <b>Чертёж</b>
+    <svg id="drawing" viewBox="0 0 600 430" role="img" aria-label="Геометрический чертёж треугольника"></svg>
+    <button class="secondary" id="download">Скачать чертёж PNG</button>
+  </section>
+  <footer>Если условие содержит дополнительные элементы (высоту, медиану, окружность и т. п.), эта версия пока может их не построить. Она сообщит об этом, а не будет выдавать догадку за точный чертёж.</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function parseCondition(s){
+  const t=s.toLowerCase().replace(/ё/g,'е');
+  const angles={};
+  for(const v of ['a','b','c']){
+    const re=new RegExp('(?:угол\\\\s*)?'+v+'\\\\s*(?:=|равен|равна|составляет|—|-)\\\\s*(\\\\d+(?:[.,]\\\\d+)?)\\\\s*(?:°|градус(?:а|ов)?)?','i');
+    const m=t.match(re); if(m) angles[v.toUpperCase()]=Number(m[1].replace(',','.'));
+  }
+  // Also recognize "угол A 60 градусов".
+  for(const v of ['a','b','c']){
+    if(angles[v.toUpperCase()]===undefined){
+      const re=new RegExp('угол\\\\s*'+v+'\\\\s*(\\\\d+(?:[.,]\\\\d+)?)\\\\s*(?:°|градус(?:а|ов)?)','i');
+      const m=t.match(re); if(m) angles[v.toUpperCase()]=Number(m[1].replace(',','.'));
+    }
+  }
+  const sides={};
+  for(const pair of ['ab','bc','ac']){
+    const re=new RegExp('(?:сторона\\\\s*)?'+pair+'\\\\s*(?:=|равна|равен|составляет)\\\\s*(\\\\d+(?:[.,]\\\\d+)?)\\\\s*(см|мм|м)?','i');
+    const m=t.match(re); if(m) sides[pair.toUpperCase()]={value:Number(m[1].replace(',','.')),unit:m[2]||''};
+  }
+  return {angles,sides};
+}
+function draw(){
+ const text=$('condition').value, {angles,sides}=parseCondition(text);
+ const svg=$('drawing'); svg.innerHTML='';
+ const add=(tag,attrs,parent=svg)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,v));parent.appendChild(e);return e};
+ const txt=(x,y,str,cls='small')=>{let e=add('text',{x,y,class:cls,'text-anchor':'middle'});e.textContent=str;return e};
+ const known=Object.keys(angles);
+ let A=angles.A,B=angles.B,C=angles.C;
+ let messages=[];
+ if(A!==undefined&&B!==undefined&&C===undefined) C=180-A-B;
+ else if(A!==undefined&&C!==undefined&&B===undefined) B=180-A-C;
+ else if(B!==undefined&&C!==undefined&&A===undefined) A=180-B-C;
+ else if(known.length===1){messages.push('Указан только один угол: для точного построения нужен ещё один угол или длина стороны.');}
+ if(A!==undefined&&B!==undefined&&C!==undefined){
+   if([A,B,C].some(v=>v<=0||v>=180)||Math.abs(A+B+C-180)>0.2){
+     messages.push('Углы не образуют треугольник: сумма углов должна быть 180°, а каждый угол — больше 0°.');
+     triangleDefault();
+   } else {
+     const side=sides.AB?.value||300;
+     const scale=Math.min(1,270/Math.max(side,1));
+     const L=side*scale, rad=Math.PI/180;
+     const denom=Math.sin((A+B)*rad);
+     const cx=300 + L*Math.sin(B*rad)*Math.cos(A*rad)/denom;
+     const cy=340 - L*Math.sin(B*rad)*Math.sin(A*rad)/denom;
+     const ax=300-L/2, bx=300+L/2, baseY=340;
+     // Keep the triangle centered and within viewBox.
+     const shiftX=300-(ax+bx+cx)/3, shiftY=220-(baseY+baseY+cy)/3;
+     const p={A:[ax+shiftX,baseY+shiftY],B:[bx+shiftX,baseY+shiftY],C:[cx+shiftX,cy+shiftY]};
+     // If the third point is outside the viewport, fit uniformly.
+     let minX=Math.min(...Object.values(p).map(v=>v[0])),maxX=Math.max(...Object.values(p).map(v=>v[0]));
+     let minY=Math.min(...Object.values(p).map(v=>v[1])),maxY=Math.max(...Object.values(p).map(v=>v[1]));
+     const fit=Math.min(1,500/(maxX-minX||1),330/(maxY-minY||1));
+     for(const k in p){p[k]=[300+(p[k][0]-300)*fit,220+(p[k][1]-220)*fit];}
+     add('path',{d:`M${p.A} L${p.B} L${p.C} Z`,class:'edge'});
+     Object.entries(p).forEach(([k,v])=>{add('circle',{cx:v[0],cy:v[1],r:5,class:'vertex'});txt(v[0]+(k==='A'?-15:k==='B'?15:0),v[1]+(k==='C'?-13:22),k,'label')});
+     drawAngle(p.A,p.B,p.C,A,'A'); drawAngle(p.B,p.C,p.A,B,'B'); drawAngle(p.C,p.A,p.B,C,'C');
+     if(Math.abs(B-90)<0.2) rightMark(p.B,p.A,p.C);
+     if(Math.abs(A-90)<0.2) rightMark(p.A,p.B,p.C);
+     if(Math.abs(C-90)<0.2) rightMark(p.C,p.A,p.B);
+     if(sides.AB) txt((p.A[0]+p.B[0])/2,(p.A[1]+p.B[1])/2+25,sides.AB.value+' '+sides.AB.unit);
+     if(sides.AC) txt((p.A[0]+p.C[0])/2-15,(p.A[1]+p.C[1])/2,sides.AC.value+' '+sides.AC.unit);
+     if(sides.BC) txt((p.B[0]+p.C[0])/2+15,(p.B[1]+p.C[1])/2,sides.BC.value+' '+sides.BC.unit);
+     messages.push(`Построено по углам: A = ${fmt(A)}°, B = ${fmt(B)}°, C = ${fmt(C)}°.`);
+     if(Object.keys(sides).length) messages.push('Подписи известных сторон добавлены; длина влияет на масштаб только для AB.');
+   }
+ } else triangleDefault();
+ if(!known.length) messages.push('Углы не найдены. Проверь формулировку: «угол A равен 60°».');
+ const unsupported=/(высот|медиан|биссектрис|окружност|касательн|параллел|перпендикуляр)/i.test(text);
+ if(unsupported) messages.push('В условии есть дополнительные геометрические элементы. Они пока не построены автоматически.');
+ $('status').textContent=messages.join(' ');
+ function triangleDefault(){
+   const p={A:[130,335],B:[470,335],C:[265,75]};
+   add('path',{d:`M${p.A} L${p.B} L${p.C} Z`,class:'edge'});
+   Object.entries(p).forEach(([k,v])=>{add('circle',{cx:v[0],cy:v[1],r:5,class:'vertex'});txt(v[0],v[1]+22,k,'label')});
+   if(known.length) messages.push('Показан условный треугольник, так как данных недостаточно для точного построения.');
+ }
+ function drawAngle(v,prev,next,deg,name){
+   const a=Math.atan2(prev[1]-v[1],prev[0]-v[0]), b=Math.atan2(next[1]-v[1],next[0]-v[0]);
+   let d=b-a; while(d<=-Math.PI)d+=2*Math.PI;while(d>Math.PI)d-=2*Math.PI;
+   const r=28, x1=v[0]+r*Math.cos(a),y1=v[1]+r*Math.sin(a),x2=v[0]+r*Math.cos(a+d),y2=v[1]+r*Math.sin(a+d);
+   add('path',{d:`M${x1} ${y1} A${r} ${r} 0 0 ${d>0?1:0} ${x2} ${y2}`,class:'mark'});
+   const mid=a+d/2, lx=v[0]+48*Math.cos(mid),ly=v[1]+48*Math.sin(mid);
+   txt(lx,ly,`${name}: ${fmt(deg)}°`,'small');
+ }
+ function rightMark(v,p1,p2){
+   const unit=p=>{let dx=p[0]-v[0],dy=p[1]-v[1],l=Math.hypot(dx,dy);return [dx/l,dy/l]};
+   const u=unit(p1),w=unit(p2),r=15;
+   const q1=[v[0]+u[0]*r,v[1]+u[1]*r],q2=[q1[0]+w[0]*r,q1[1]+w[1]*r],q3=[v[0]+w[0]*r,v[1]+w[1]*r];
+   add('path',{d:`M${q1} L${q2} L${q3}`,class:'mark'});
+ }
+}
+function fmt(n){return Number(n.toFixed(1)).toString().replace('.',',')}
+$('build').onclick=draw;
+$('example').onclick=()=>{$('condition').value='Дан треугольник ABC. Угол A равен 60°, угол B равен 90°.';draw()};
+$('download').onclick=()=>{
+ const source=$('drawing'), clone=source.cloneNode(true), xml=new XMLSerializer().serializeToString(clone);
+ const blob=new Blob([xml],{type:'image/svg+xml;charset=utf-8'}),url=URL.createObjectURL(blob),img=new Image();
+ img.onload=()=>{const c=document.createElement('canvas');c.width=1200;c.height=860;const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);const a=document.createElement('a');a.download='geochertyozh.png';a.href=c.toDataURL('image/png');a.click()};
+ img.src=url;
+};
+draw();
+</script>
+</body></html>
